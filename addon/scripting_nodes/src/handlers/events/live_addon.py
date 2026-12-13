@@ -18,8 +18,16 @@ def _unload_stale():
     return None
 
 
+def _exit_handlers():
+    # Blender 5.0 has no exit_pre: there a saved entry is removed again at the
+    # next start (runtime.unload_stale)
+    return getattr(bpy.app.handlers, "exit_pre", None)
+
+
 def register():
-    bpy.app.handlers.exit_pre.append(on_exit_pre)
+    handlers = _exit_handlers()
+    if handlers is not None:
+        handlers.append(on_exit_pre)
     # Enabled in a running Blender: add-ons it saved earlier may be loaded.
     # At startup this runs after Blender went through its add-on list (load
     # post does it too, earlier: on_file_load.py).
@@ -27,8 +35,9 @@ def register():
 
 
 def unregister():
-    if on_exit_pre in bpy.app.handlers.exit_pre:
-        bpy.app.handlers.exit_pre.remove(on_exit_pre)
+    handlers = _exit_handlers()
+    if handlers is not None and on_exit_pre in handlers:
+        handlers.remove(on_exit_pre)
     if bpy.app.timers.is_registered(_unload_stale):
         bpy.app.timers.unregister(_unload_stale)
     runtime.unload_all()
