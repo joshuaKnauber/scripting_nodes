@@ -47,6 +47,13 @@ class NodeCompileTest(unittest.TestCase):
                 helpers.flush()
                 self.assertCompiles(tree, cls.bl_idname)
 
+    def test_nodes_can_be_wide(self):
+        # Blender's default limit for Python nodes is 700
+        tree = helpers.new_tree()
+        node = helpers.add_node(tree, helpers.node_classes()[0].bl_idname)
+        node.width = 1500
+        self.assertEqual(node.width, 1500)
+
     def test_program_chain(self):
         """Trigger -> Node -> Print -> Print: catches broken indentation of `next`."""
         for cls in helpers.node_classes():

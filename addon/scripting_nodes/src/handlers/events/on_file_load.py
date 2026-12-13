@@ -17,6 +17,8 @@ def on_file_load_pre(dummy):
 @persistent
 def on_file_load_post(dummy):
     subscribe_to_name_change()
+    # at startup: after Blender enabled the add-ons of the saved preferences
+    runtime.unload_stale()
     runtime.enable_persisted()
     addon = bpy.context.scene.sna.addon
     if addon.addon_name == "My Addon":

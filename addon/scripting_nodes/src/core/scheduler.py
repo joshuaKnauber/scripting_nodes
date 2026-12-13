@@ -25,6 +25,7 @@ import bpy
 
 from ..lib.logger import fmt_duration, log, log_if
 from ..lib.screen import redraw_all
+from ..lib.sockets import upstream_sockets
 from ..lib.trees import forget_missing, scripting_node_trees, sn_nodes
 from . import compiler, errors, functions, integrity, references, runtime
 
@@ -80,10 +81,12 @@ def _flush():
     trees = scripting_node_trees()
     # nodes may have been added, deleted or restored by undo
     forget_missing()
+    references.invalidate()
 
     if full:
         integrity.ensure(trees)
     for tree in trees:
+        tree.remove_cyclic_links()  # also loops closed through portals
         tree.update_reroutes()
         if functions.sync_io_sockets(tree):
             tree.update()  # links may connect (or not) now
@@ -181,6 +184,10 @@ def _upstream_first(tree):
     for link in tree.links:
         if link.to_node.as_pointer() in upstream:
             upstream[link.to_node.as_pointer()].append(link.from_node)
+    # pass-through nodes (portals) take their type from where they continue
+    for node in nodes:
+        if hasattr(node, "pass_upstream"):
+            upstream[node.as_pointer()] += [s.node for s in node.pass_upstream()]
     ordered, seen = [], set()
 
     def visit(node):
@@ -207,4 +214,8 @@ def _upstream_first(tree):
 def _parents(tree, node, upstream):
     if node.as_pointer() in upstream:
         return upstream[node.as_pointer()]
-    return [link.from_node for link in node.inputs[0].links] if node.inputs else []
+    # reroutes aren't SN nodes but pass types through
+    through = upstream_sockets(node)
+    if through is None:
+        through = list(node.inputs)[:1]
+    return [link.from_node for socket in through for link in socket.links]

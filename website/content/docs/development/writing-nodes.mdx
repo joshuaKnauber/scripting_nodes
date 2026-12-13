@@ -193,10 +193,23 @@ class SNA_Node_GetVariable(ScriptingBaseNode, bpy.types.Node):
 - The first argument lists the allowed `bl_idname`s (`nodes/_reference_types.py`). `filter(owner_node, target)` narrows the choices further, e.g. local variables only in their own tree.
 - Targets show their `reference_label()` if they define one (Operator: its Label input), else the node's label or name.
 - A deleted target keeps its id (undo brings the reference back); the field is drawn red and `resolve` returns `None`.
-- Nodes copied together (pasted into another tree, duplicated with their tree) reference each other's copies. A node duplicated next to its target keeps pointing at the original.
+- Nodes copied together (pasted into another tree, duplicated with their tree) reference each other's copies. A node duplicated next to its target keeps pointing at the original, unless the field is declared with `follow_copies=True` (Portal Out: a pair duplicated together stays a pair).
 - `references.users(target)` lists the nodes referencing a node. The sidebar shows them for the active node, the Data panel counts them.
 
 `ctx.symbol(node, name)` returns an expression for a name defined by another node. For a node in another tree it adds `from .<module> import name` and returns `name`. Trees that import each other (directly or through others) would fail with that, so the compiler compiles them again importing each other as modules: `from . import <module> as _<module>`, used as `_<module>.name` and looked up when the code runs. Names used while a module is imported still can't go both ways.
+
+## Nodes that pass a connection on
+
+Reroutes and portals write no code: the compiler walks through them as if they were links. A node does the same by defining one of two hooks (duck-typed, see `lib/sockets.py`):
+
+| Hook | Returns |
+| --- | --- |
+| `pass_upstream()` | input sockets to continue from when a walk going upstream reaches the node's output (Portal Out: its Portal In's input) |
+| `pass_downstream()` | output sockets to continue with when a walk going downstream reaches the node's input (Portal In: its Outs' outputs) |
+
+Every link walker uses them: `ctx.input()`, flows (`compile_flow`), socket types (`from_socket`, the upstream-first socket sync), flow kinds, muting incompatible links and removing cycles. Return an empty list to end the walk there, like an unconnected reroute. If you follow links yourself, use `lib/sockets.py` (`from_socket`, `to_sockets`, `linked_ends`) instead of `socket.links`, so reroutes and portals keep working.
+
+A node that writes no code can still be set up wrong: `graph_error()` returns a message the compiler shows on the node as an error (None if fine).
 
 ## Using properties
 

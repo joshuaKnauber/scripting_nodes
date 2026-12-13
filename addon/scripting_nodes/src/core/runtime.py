@@ -9,6 +9,19 @@
   3. if the new version fails to import or register, the previous files are
      restored and the previous version is loaded again
 
+While loaded, the add-on is in Blender's add-on list (`preferences.addons`)
+like an enabled add-on, so its AddonPreferences exist and generated code can
+reach them with `preferences.addons[__package__].preferences`. It stays
+listed across rebuilds (the values are kept) and is taken out when it's
+unloaded for good, when Scripting Nodes is disabled and before Blender quits,
+so the saved user preferences never list it. If they do anyway (Save
+Preferences while it was loaded, or Scripting Nodes was off when Blender
+quit), Blender enables it on its own at the next start: `unload_stale()`
+takes it out again.
+
+The user can also untick or uninstall it in Preferences > Add-ons: the next
+rebuild finds it not loaded (or its folder gone) and loads it again.
+
 Only folders created by Scripting Nodes are ever written to or deleted (they
 contain a marker file), so a user's own addon with the same name is safe.
 """
@@ -35,6 +48,9 @@ _LEGACY_SIGNATURE = "Add-on created with Scripting Nodes"
 
 # Module name of the addon this session loaded (None if nothing loaded)
 _loaded: str | None = None
+# Add-ons this session put in Blender's add-on list (this file's and
+# persisted ones), taken out again before Blender saves the preferences
+_listed: set[str] = set()
 
 
 def folder(module: str) -> str:
@@ -105,6 +121,7 @@ def apply(files: dict[str, str | bytes]) -> bool:
     was_loaded = is_loaded(module)
     if not changed and not stale and was_loaded:
         _loaded = module
+        _list(module)  # in case it was taken out (enabled by the user, ...)
         return False
 
     syntax_error = _check_syntax(changed)
@@ -134,6 +151,8 @@ def apply(files: dict[str, str | bytes]) -> bool:
         _loaded = module if restored else None
     else:
         _loaded = None
+    if _loaded is None:
+        _unlist(module)
     return True
 
 
@@ -240,7 +259,8 @@ def _write_folder(path, files, remove):
 
 def reload(module: str) -> tuple[bool, str | None]:
     """Fully disable + enable `module`. Returns (ok, error text)."""
-    unload(module)
+    unload(module, keep_listed=True)
+    _list(module)
     # Blender only adds scripts/addons to sys.path if it existed at startup
     if ADDON_FOLDER not in sys.path:
         bpy.utils.refresh_script_paths()
@@ -258,13 +278,14 @@ def reload(module: str) -> tuple[bool, str | None]:
         handle_error=lambda exc: failures.append(errors.format_exception(exc)),
     )
     if mod is None or failures:
-        unload(module)
+        unload(module, keep_listed=True)
         return False, "\n".join(failures) or f"Could not enable '{module}'"
     return True, None
 
 
-def unload(module: str | None):
-    """Disable `module` and forget all its Python modules."""
+def unload(module: str | None, keep_listed=False):
+    """Disable `module` and forget all its Python modules. `keep_listed`:
+    it's loaded again right away, keep its preferences."""
     if not module:
         return
     if is_loaded(module):
@@ -276,6 +297,82 @@ def unload(module: str | None):
             ),
         )
     _unregister_leftovers(module)
+    if not keep_listed:
+        _unlist(module)
+
+
+# The generated add-on is enabled without `default_set` (addon_utils), which
+# would also list it, but take it out again on every rebuild (losing the
+# preferences' values). Listing it marks the user preferences as changed:
+# that is undone, it's no change the user made.
+
+
+def _list(module: str):
+    """Add `module` to Blender's add-on list: its preferences exist."""
+    _listed.add(module)
+    prefs = bpy.context.preferences
+    if module in prefs.addons:
+        return
+    dirty = prefs.is_dirty
+    prefs.addons.new().module = module
+    prefs.is_dirty = dirty
+
+
+def _unlist(module: str | None):
+    _listed.discard(module)
+    prefs = bpy.context.preferences
+    if not module or module not in prefs.addons:
+        return
+    dirty = prefs.is_dirty
+    while module in prefs.addons:
+        prefs.addons.remove(prefs.addons[module])
+    prefs.is_dirty = dirty
+
+
+def unlist_all():
+    """Before Blender quits (and saves the user preferences): the live
+    add-ons are no add-ons the user enabled. They stay loaded."""
+    for module in list(_listed):
+        _unlist(module)
+
+
+def unload_all():
+    """Scripting Nodes is disabled: nothing keeps its add-ons up to date."""
+    global _loaded
+    for module in list(_listed | {_loaded} - {None}):
+        unload(module)
+    _loaded = None
+
+
+def unload_stale():
+    """Disable and unlist generated add-ons that Blender enabled from the
+    saved user preferences, not this session's runtime. Persisted ones stay
+    loaded (enable_persisted would load them anyway) and are taken out of
+    the list before quitting like the others.
+
+    Runs once Blender has enabled the saved add-ons (load_post, a timer
+    after Scripting Nodes is enabled): before, Blender may still be going
+    through its add-on list."""
+    prefs = bpy.context.preferences
+    persisted = set(persistence.persisted_modules())
+    removed = False
+    for module in [addon.module for addon in prefs.addons]:
+        # only folders the runtime wrote (not older generated ones a user
+        # may have installed on purpose)
+        if module in _listed or not os.path.isfile(
+            os.path.join(folder(module), MARKER)
+        ):
+            continue
+        if module in persisted:
+            _listed.add(module)
+            continue
+        log("INFO", f"Unloading '{module}': saved in the user preferences")
+        unload(module)
+        removed = True
+    if removed:
+        # saved without the entry when Blender quits (auto-save) or with the
+        # next Save Preferences, instead of loading it on every start
+        prefs.is_dirty = True
 
 
 def _import_fresh(module: str):
@@ -331,6 +428,7 @@ def enable_persisted():
             if not is_loaded(module):
                 ok, error = reload(module)
                 if not ok:
+                    _unlist(module)
                     log(
                         "WARNING", f"Persisted addon '{module}' failed to load: {error}"
                     )

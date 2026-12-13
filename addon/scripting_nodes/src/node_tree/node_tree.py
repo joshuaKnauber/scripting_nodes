@@ -6,7 +6,7 @@ from ..core import functions, naming, scheduler
 from ..core.versioning import DATA_VERSION
 from ..lib.ids import get_short_id
 from ..lib.logger import log
-from ..lib.sockets import from_socket
+from ..lib.sockets import downstream_sockets, from_socket
 from ..lib.trees import sn_nodes
 from ..sockets.interface import SOCKET_IDNAMES
 
@@ -85,30 +85,31 @@ class ScriptingNodeTree(bpy.types.NodeTree):
         """Mute links that connect a DATA socket with a PROGRAM socket.
 
         Eval already ignores these, muting gives the user a visual cue
-        (dashed link). Through reroutes, only the final segment landing on
-        an incompatible SN socket is muted, so other branches off the same
-        reroute keep working. Linear in the number of links.
+        (dashed link). Through reroutes and portals, only the final segment
+        landing on an incompatible SN socket is muted, so other branches off
+        the same reroute keep working. Linear in the number of links.
         """
         links = list(self.links) if links is None else links
-        reroute_out = defaultdict(list)  # reroute name -> links leaving it
+        leaving = defaultdict(list)  # socket pointer -> links leaving it
         for link in links:
-            if link.from_node.bl_idname == "NodeReroute":
-                reroute_out[link.from_node.name].append(link)
+            leaving[link.from_socket.as_pointer()].append(link)
 
         mute = set()
         for link in links:
             src_type = getattr(link.from_socket, "socket_type", None)
             if src_type is None:
                 continue  # starts at a reroute or non-SN node
-            # follow the link (and reroute chains) to SN targets
+            # follow the link (through reroutes and portals) to SN targets
             stack, seen = [link], set()
             while stack:
                 current = stack.pop()
                 to_node = current.to_node
-                if to_node.bl_idname == "NodeReroute":
-                    if to_node.name not in seen:
-                        seen.add(to_node.name)
-                        stack.extend(reroute_out[to_node.name])
+                through = downstream_sockets(to_node)
+                if through is not None:
+                    if to_node.as_pointer() not in seen:
+                        seen.add(to_node.as_pointer())
+                        for socket in through:
+                            stack.extend(leaving[socket.as_pointer()])
                     continue
                 to_type = getattr(current.to_socket, "socket_type", None)
                 if to_type is not None and to_type != src_type:
@@ -125,6 +126,11 @@ class ScriptingNodeTree(bpy.types.NodeTree):
         graph = defaultdict(list)
         for link in links:
             graph[link.from_node.name].append(link.to_node.name)
+        # a portal passes its In's connection on to its Outs: a loop through
+        # it is a cycle like one made of links
+        for node in self.nodes:
+            if hasattr(node, "pass_downstream"):
+                graph[node.name].extend(s.node.name for s in node.pass_downstream())
         component = _strongly_connected_components(graph)
         cyclic = [
             link
@@ -145,6 +151,11 @@ class ScriptingNodeTree(bpy.types.NodeTree):
         finally:
             self.pause_updates = False
         return True
+
+    def remove_cyclic_links(self):
+        """Remove links on a cycle, also one closed through portals (a
+        reference picked in a portal doesn't run `update()`)."""
+        return self._remove_cyclic_links(list(self.links))
 
     def update_reroutes(self):
         for node in self.nodes:

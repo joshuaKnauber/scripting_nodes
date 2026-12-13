@@ -13,6 +13,7 @@ from ....node_tree import file_list
 from ....lib.is_sn import is_sn
 from ....sockets.interface import SOCKET_IDNAMES
 from ....sockets.socket_types import FLOW_SOCKET
+from ... import _portals as portals
 
 IO = (functions.GROUP_INPUT, functions.GROUP_OUTPUT)
 # marks nodes while they're moved, to find them after pasting
@@ -125,6 +126,12 @@ class SNA_OT_MakeGroup(bpy.types.Operator):
                 "contain them: deselect them first",
             )
             return {"CANCELLED"}
+        # portals the move would split become links, then interface sockets
+        split = portals.split_by(selected)
+        if split:
+            names = {node.name for node in selected}
+            portals.dissolve_nodes(parent, [out for out, _ in split])
+            selected = [n for n in parent.nodes if n.name in names]
         names = {node.name for node in selected}
         ids = {node.name: node.id for node in selected if is_sn(node)}
         # (node name, socket identifier) pairs, sockets change when nodes do

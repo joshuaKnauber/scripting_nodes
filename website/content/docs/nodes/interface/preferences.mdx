@@ -26,11 +26,11 @@ Click **Preview** on the node to see the page in a popup.
 
 The preference properties can be picked anywhere a property can: **Get Property** and **Set Property**, fields in panels and dialogs. Leave their **Data** input empty; they read from the add-on's preferences, `context.preferences.addons[__package__].preferences` in the generated code.
 
-<Callout type="warn">While you build the add-on, it isn't in Blender's add-on list, so reading a preference outside the Preferences node's own **Draw** flow fails with a `KeyError`. It works in the exported, installed add-on, so test those parts there.</Callout>
+<Callout>While you build the add-on, its preferences last for the session: rebuilds keep their values, but they aren't saved with your Blender preferences and start from the defaults after a restart or when you open another file.</Callout>
 
 ## Preview
 
-While you build the add-on in Scripting Nodes, it doesn't appear in Blender's add-on list, so **Preferences › Add-ons** can't show its page. **Preview** draws the page in a popup instead. The fields in the preview work, but their values are the preview's own and aren't saved. The real page shows up once the add-on is [exported](/docs/publishing/export) and installed.
+**Preview** draws the page in a popup, without opening **Preferences › Add-ons**. The fields in the preview work, but their values are the preview's own: they don't change the values the rest of the add-on reads.
 
 If the add-on has an error, **Preview** reports that it isn't running; fix the error shown on the node first.
 

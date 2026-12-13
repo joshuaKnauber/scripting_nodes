@@ -6,19 +6,13 @@ import bpy
 from ...node_tree.node_tree import ScriptingNodeTree
 
 
-class SN_MT_LayoutMenu(bpy.types.Menu):
-    bl_idname = "SNA_MT_LayoutMenu"
-    bl_label = "Layout"
-
-    def draw(self, context):
-        layout = self.layout
-        op = layout.operator("node.add_node", text="Frame")
-        op.type = "NodeFrame"
+def draw_layout_nodes(layout):
+    """Blender's Frame and Reroute, before the portals in Layout."""
+    for idname, text in (("NodeFrame", "Frame"), ("NodeReroute", "Reroute")):
+        op = layout.operator("node.add_node", text=text)
+        op.type = idname
         op.use_transform = True
-
-        op = layout.operator("node.add_node", text="Reroute")
-        op.type = "NodeReroute"
-        op.use_transform = True
+    layout.separator()
 
 
 _node_categories = {}
@@ -40,6 +34,7 @@ ORDER = (
     "python",
     "files",
     "drawing",
+    "layout",
 )
 
 
@@ -160,6 +155,8 @@ def draw_submenu(self, context):
     if self.path == "functions":
         draw_groups_menu(layout, context)
         return
+    if self.path == "layout":
+        draw_layout_nodes(layout)
 
     if "nodes" in category:
         for node in sorted(category["nodes"], key=lambda n: n.bl_label):
@@ -230,8 +227,6 @@ def draw_node_menu(self, context):
     layout.separator()
     for cat in ordered(categories):
         layout.menu(menu_idname(cat), text=category_label(cat))
-
-    layout.menu("SNA_MT_LayoutMenu", text="Layout")
 
 
 def register():

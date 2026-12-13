@@ -18,4 +18,6 @@ python3 scripts/share_build.py --beta   # scripting_nodes-<version>-beta.zip
 
 The script builds from the last commit (HEAD) in a temp copy, so the checkout and its manifest stay untouched. It leaves out features listed in `LEFT_OUT` in the script and copies the zip to `builds/` and `~/Desktop`, replacing an older zip of the same name.
 
+This is a local zip only. GitHub releases are made by CI from `CHANGELOG.md` (see "Releases" in CLAUDE.md), not by this skill.
+
 Report back: the zip path on the Desktop, the commit it was built from, and what was left out. If the script prints that there are uncommitted changes, say that they aren't in the build.

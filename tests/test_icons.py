@@ -236,3 +236,136 @@ class IconsTest(unittest.TestCase):
         item.default_value = "MESH_DATA"
         call = helpers.call_function(self.tree, function)
         self.assertEqual(call.inputs[0].value, "MESH_DATA")
+
+
+class IconPickerTest(unittest.TestCase):
+    """The icon picker popup's parts that run without a window: the icons it
+    shows and the button that sets one."""
+
+    def setUp(self):
+        helpers.reset_file()
+        bpy.context.scene.sna.addon.addon_name = "Icon Picker Test"
+        self.tree = helpers.new_tree("Main")
+        self.icons = helpers.sn("src.lib.icons")
+
+    def tearDown(self):
+        for tree in list(bpy.data.node_groups):
+            bpy.data.node_groups.remove(tree)
+        bpy.context.scene.sna.addon.properties.clear()
+        helpers.sn("src.core.scheduler").request_full()
+        helpers.flush()
+
+    def set_icon(self, owner, prop, icon):
+        id_type, id_name, path = self.icons.owner_address(owner)
+        return bpy.ops.sna.set_icon(
+            icon=icon, prop_name=prop, id_type=id_type, id_name=id_name, path=path
+        )
+
+    def test_grid_leaves_out_blank_icons(self):
+        shown = self.icons.browsable_icons()
+        for blank in ("NONE", "BLANK1", "CHAR_NOTDEF", "CHAR_REPLACEMENT"):
+            self.assertNotIn(blank, shown)
+        self.assertIn("MESH_MONKEY", shown)
+        self.assertTrue(set(shown) <= set(self.icons.builtin_icons()))
+        self.assertGreater(len(shown), 500)  # from RNA, not a short list
+
+    def test_search_matches_names_and_identifiers(self):
+        search = self.icons.search_icons
+        for text in ("AUTOMERGE_OFF", "automerge_off", "Automerge Off", "off auto"):
+            self.assertIn("AUTOMERGE_OFF", search(text), text)
+        self.assertNotIn("AUTOMERGE_ON", search("Automerge Off"))
+        self.assertTrue(all("mesh" in name.lower() for name in search("MeSh")))
+        self.assertEqual(search(""), self.icons.browsable_icons())
+        self.assertEqual(search("   "), self.icons.browsable_icons())
+        self.assertEqual(search("no such icon anywhere"), [])
+        self.assertNotIn("BLANK1", search("blank"))
+        self.assertEqual(self.icons.readable_name("AUTOMERGE_OFF"), "Automerge Off")
+
+    def test_wide_icons_get_wide_cells_at_the_end(self):
+        """Key caps and the large logo are wider than a cell: they come after
+        the square icons, in wider cells, and pages count rows."""
+        ui = helpers.sn("src.sockets.ui.icon_picker")
+        cells = self.icons.icon_cells
+        names = self.icons.browsable_icons()
+        for name in ("EVENT_F12", "EVENT_ESC", "EVENT_PAD5", "KEY_BACKSPACE"):
+            self.assertIn(name, names)
+            self.assertEqual(cells(name), 2, name)
+        self.assertEqual(cells("BLENDER_LOGO_LARGE"), 4)
+        for name in ("EVENT_A", "EVENT_F9", "EVENT_PAD_PAN", "MESH_MONKEY"):
+            self.assertEqual(cells(name), 1, name)
+
+        columns = 20
+        rows = ui.grid_rows(names, columns)
+        # every icon once, square ones first, rows no wider than the grid
+        self.assertEqual(sorted(n for _c, row in rows for n in row), sorted(names))
+        widths = [c for c, _row in rows]
+        self.assertEqual(widths, sorted(widths))
+        for c, row in rows:
+            self.assertLessEqual(len(row) * c, columns)
+
+        class Op:
+            pass
+
+        op = Op()
+        op.columns, op.rows = columns, 10
+        pages = ui.pages(op, names)
+        self.assertTrue(all(len(page) <= op.rows for page in pages))
+        self.assertEqual(sum(len(page) for page in pages), len(rows))
+        last = len(pages)
+        self.assertEqual(ui.page_of(op, "BLENDER_LOGO_LARGE"), last)
+        self.assertEqual(ui.page_of(op, names[0]), 1)
+        # a search: only what matches, still split by width
+        found = ui.grid_rows(self.icons.search_icons("event f1"), columns)
+        self.assertEqual({c for c, _row in found}, {1, 2})  # F1 and F10..F19
+
+    def test_picked_icon_is_used_in_the_code(self):
+        panel = helpers.add_node(self.tree, "SNA_Node_Panel")
+        label = helpers.add_node(self.tree, "SNA_Node_Label")
+        helpers.link(self.tree, panel.outputs["body"], label.inputs[0])
+        self.assertEqual(
+            self.set_icon(label.inputs["icon"], "value", "MESH_MONKEY"), {"FINISHED"}
+        )
+        self.assertEqual(label.inputs["icon"].value, "MESH_MONKEY")
+        helpers.flush()
+        source = helpers.tree_source(self.tree)
+        self.assertIn("self.layout.label(text='', icon='MESH_MONKEY')", source)
+        self.assertIsNone(errors().addon_error)
+        # No Icon
+        self.set_icon(label.inputs["icon"], "value", "")
+        self.assertEqual(label.inputs["icon"].value, "")
+        helpers.flush()
+        self.assertIn("self.layout.label(text='')", helpers.tree_source(self.tree))
+
+    def test_owners_are_found_again(self):
+        """Every place the picker is drawn: node sockets, nodes, interface
+        sockets, enum items of add-on properties and of node lists."""
+        icon_node = helpers.add_node(self.tree, "SNA_Node_Icon")
+        function, _, _ = helpers.new_function(
+            "Draw", inputs=[("Icon", "ScriptingIconSocket")]
+        )
+        item = next(i for i in function.interface.items_tree if i.name == "Icon")
+        helpers.add_property("Mode", "ENUM")
+        addon_item = bpy.context.scene.sna.addon.properties[0].enum_items[0]
+        operator = helpers.add_node(self.tree, "SNA_Node_Operator")
+        helpers.add_property("Shape", "ENUM", owner=operator)
+        node_item = operator.properties[0].enum_items[0]
+        for owner, prop in (
+            (icon_node, "icon"),
+            (item, "default_value"),
+            (addon_item, "icon"),
+            (node_item, "icon"),
+        ):
+            with self.subTest(owner=owner):
+                address = self.icons.owner_address(owner)
+                self.assertEqual(
+                    self.icons.resolve_address(*address).as_pointer(),
+                    owner.as_pointer(),
+                )
+                self.assertEqual(self.set_icon(owner, prop, "CUBE"), {"FINISHED"})
+                self.assertEqual(getattr(owner, prop), "CUBE")
+
+    def test_gone_owner_cancels(self):
+        result = bpy.ops.sna.set_icon(
+            icon="CUBE", prop_name="value", id_type="NODETREE", id_name="Gone", path=""
+        )
+        self.assertEqual(result, {"CANCELLED"})

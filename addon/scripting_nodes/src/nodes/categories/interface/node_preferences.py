@@ -5,8 +5,8 @@ out the preferences UI.
 Only one per addon makes sense (Blender allows one preferences class per
 addon); extra ones fail to register.
 
-Blender only draws an add-on's preferences when the add-on is in its add-on
-list (saved with the user's preferences); the live add-on isn't. Preview runs
+The live add-on is in Blender's add-on list while it runs (core/runtime.py),
+so `preferences.addons[__package__].preferences` works anywhere. Preview runs
 the generated draw() in a popup on a stand-in: a property group with the same
 properties on the window manager, so fields work but values are the preview's.
 """

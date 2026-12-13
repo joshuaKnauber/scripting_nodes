@@ -6,6 +6,7 @@ import bpy
 from ..core import errors, scheduler
 from ..core import references
 from ..lib.ids import get_short_id
+from ..lib.sockets import linked_ends
 from ..node_tree.node_tree import ScriptingNodeTree
 from ..sockets.spec import MISSING, SocketSpec
 
@@ -58,6 +59,10 @@ class ScriptingBaseNode:
         return ntree.bl_idname == ScriptingNodeTree.bl_idname
 
     is_sn = True
+
+    # Blender caps Python nodes at 700 by default: too narrow for long
+    # expressions and paths.
+    bl_width_max = 3000
 
     # -- declaration ----------------------------------------------------------
 
@@ -124,10 +129,16 @@ class ScriptingBaseNode:
     def on_create(self):
         """Called once after the sockets were created."""
 
+    def repair(self):
+        """Called on every full flush (core/integrity.py) and when a node's
+        label is edited in the UI: fix up state Blender's own editing left
+        behind. Must be cheap and change nothing when nothing is off."""
+
     def copy(self, node):
         # references of nodes copied together are redirected to the copies
-        # (core/integrity.py)
-        self["sn_copied_from"] = node.id
+        # (core/integrity.py). Pasting copies the clipboard's copies, which
+        # got ids of their own: keep the id of the node that was copied
+        self["sn_copied_from"] = node.get("sn_copied_from") or node.id
         self.id = get_short_id()
         scheduler.request_full()
         self.mark_dirty()
@@ -338,16 +349,9 @@ def _next_identifier(sockets, key):
 
 def _linked_flow(socket):
     """The flow socket at the other end of `socket`'s first link, through
-    reroutes, also if the link is muted (its kind may not match yet)."""
-    for link in socket.links:
-        other = link.to_socket if socket.is_output else link.from_socket
-        if other.node.bl_idname == "NodeReroute":
-            other = _linked_flow(
-                other.node.outputs[0] if socket.is_output else other.node.inputs[0]
-            )
-        if other is not None and hasattr(other, "kind"):
-            return other
-    return None
+    reroutes and portals, also if the link is muted (its kind may not match
+    yet)."""
+    return next((s for s in linked_ends(socket) if hasattr(s, "kind")), None)
 
 
 def _copy_socket_attrs(source, target):

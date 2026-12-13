@@ -24,6 +24,35 @@ class RegisterTest(unittest.TestCase):
             self.assertTrue(hasattr(bpy.types.Scene, "sna"))
         self.test_all_classes_registered()
 
+    def test_toggle_unloads_the_live_addon(self):
+        # nothing keeps it up to date, and the saved preferences mustn't list it
+        import sys
+
+        helpers.reset_file()
+        tree = helpers.new_tree("Main")
+        helpers.add_node(tree, "SNA_Node_Preferences")
+        helpers.sn("src.core.scheduler").request_full()
+        helpers.flush()
+        module = helpers.sn("src.core.runtime").loaded_module()
+        self.assertIn(module, bpy.context.preferences.addons)
+        helpers.disable_addon()
+        try:
+            self.assertNotIn(module, bpy.context.preferences.addons)
+            mod = sys.modules.get(module)
+            self.assertFalse(getattr(mod, "__addon_enabled__", False))
+        finally:
+            helpers.enable_addon()
+        helpers.flush()
+        runtime = helpers.sn("src.core.runtime")
+        self.assertEqual(runtime.loaded_module(), module)
+        self.assertTrue(runtime.is_loaded(module))
+        self.assertIn(module, bpy.context.preferences.addons)
+        self.assertIsNone(helpers.sn("src.core.errors").addon_error)
+        for tree in list(bpy.data.node_groups):
+            bpy.data.node_groups.remove(tree)
+        helpers.sn("src.core.scheduler").request_full()
+        helpers.flush()
+
     def test_node_count(self):
         # sanity check that node discovery works at all
         self.assertGreater(len(helpers.node_classes()), 80)

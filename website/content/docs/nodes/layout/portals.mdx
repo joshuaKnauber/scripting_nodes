@@ -1,0 +1,68 @@
+---
+title: Portals
+description: Pass a connection across a node tree without a long link.
+icon: Waypoints
+---
+
+A **Portal In** takes whatever is connected to it and passes it on to **Portal Out** nodes elsewhere in the same tree, without a link between them. Use portals to tidy up long links: a panel's **Draw** flow running across the whole tree, a value many nodes read.
+
+![A Panel's Draw flow and a String going into Portal In nodes titled "➜ Panel Body" and "➜ Hint" on the left, and Portal Outs titled "Panel Body ➜" and "Hint ➜" feeding a Label on the right](/screenshots/layout-portals.webp)
+
+The arrow in the title tells the two ends apart: **➜ Panel Body** is where the connection goes in, **Panel Body ➜** where it comes out. Both ends have the same tinted body.
+
+Portals only change how the tree looks. The add-on's code is exactly what you get with the link drawn directly.
+
+## Using portals
+
+<Steps>
+<Step>
+Add **Add › Layout › Portal In** and connect the output you want to pass on to it. It takes that output's type: a value, Blender data, or a flow (Program, Logic or Interface).
+</Step>
+<Step>
+Click **+** on the Portal In. The new **Portal Out** hangs on the mouse: click to place it next to the node that needs the value (**Esc** removes it again), then connect its output there.
+</Step>
+<Step>
+Optional: rename the portal with **F2** on either end, or in the **Name** field of the sidebar's **Node** tab, e.g. `Panel Body`. Both ends show the new name and share one colour.
+</Step>
+</Steps>
+
+To turn existing links into portals, select a node and choose **Node › Portal Link** (also in the right-click menu). Every link leaving the selected nodes gets a Portal In right of its output and a Portal Out left of each node reading it, level with the sockets where there's room and never on top of another node. If links connect the selected nodes with each other, only those links are replaced, so you can select the two ends of one long link. **Node › Dissolve Portal** turns the selected portals back into links: a selected Portal In with all its Outs, a selected Portal Out on its own.
+
+## The nodes
+
+| Node | |
+| --- | --- |
+| **Portal In** | One input, of the type of what is connected to it. **+** adds a Portal Out; the magnifier next to it shows its Portal Outs one after another, the number says how many there are |
+| **Portal Out** | One output. The magnifier jumps to its Portal In. The field that picks the Portal In (only Portal Ins of this tree are listed) is in the sidebar's **Node** tab, and on the node itself while none is picked or the picked one is gone |
+
+The name and colour belong to the Portal In. Without a name, it's named after what is connected to it: the socket's name for values (`String`), the node's name for flows (`Trigger`, or `Panel › Draw` for a flow that isn't the node's main one). A new Portal In gets a colour its tree's other portals don't use yet; change it in the sidebar's **Node** tab and the Outs follow. A label typed on either end (**F2**) becomes the Portal In's name (`portal_name`) and the node's own label is cleared, so the title can keep its arrow.
+
+## Rules
+
+- **Values** can go to any number of Portal Outs, and each Portal Out to any number of nodes. Each node reading it gets the value as if it were linked directly.
+- **Flows** continue in one place, so a flow Portal In has one Portal Out. With a second one, every Out of that Portal In shows an error, and the flow goes nowhere until you remove the extra Outs.
+- Portals work **within one tree**. To use a value in another tree, use a [function](/docs/nodes/functions) or a [global variable](/docs/nodes/variables/global-variables).
+- An unconnected Portal In behaves like an unconnected link: the nodes reading its Outs use their own values, a flow behind it doesn't run.
+- What a link can't reach, a portal can't either. A loop's **Item** through a portal works inside the loop and shows the usual error on a node after it. A portal closing a loop (a node feeding itself) is removed like any link that would make a cycle.
+
+## Copying and grouping
+
+- A Portal In copied together with its Outs (**Shift+D**, or copy and paste, also into another tree) makes a new pair: the copied Outs read the copied In. A Portal Out copied alone keeps reading the original Portal In.
+- **Make Function** (**Ctrl+G**) moves a pair that's completely selected into the function as it is. A pair the selection splits, a Portal In inside and its Out outside or the other way round, is turned back into a link first, so it becomes an input or output of the function.
+
+## Errors on the node
+
+| Message | Fix |
+| --- | --- |
+| A flow goes to one Out, not 2 | Remove the extra Portal Outs, or use a value instead |
+| Its In is in another tree: use a function | The Portal Out was pasted into another tree without its Portal In. Use a function or a global variable |
+| Its Portal In was deleted | Its Portal In was removed: pick another one, or undo |
+| Pick a Portal In | The search field is empty |
+
+<Accordions>
+<Accordion title="What it generates">
+
+Nothing. While the add-on is built, a portal is followed like a link: code attached to a Portal Out reads its value from what feeds the Portal In, and a flow continues at the node after the Portal Out. A value used by several nodes is written out for each of them, as with several links from one output; use a [Local Variable](/docs/nodes/variables/local-variables) to compute it once.
+
+</Accordion>
+</Accordions>

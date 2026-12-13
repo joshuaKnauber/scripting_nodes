@@ -13,6 +13,8 @@ python scripts/test.py --gui        # also tests/gui/*.py in a real window (undo
 python scripts/screenshot.py tests/visual/scenarios/live_panel.py out.png
 ```
 
+GUI tests run with `--enable-event-simulate`: `window.event_simulate()` drives the mouse and keyboard (modal operators such as moving a new node, typing into a popup's search field) and your own mouse over the window is ignored.
+
 ## What is covered
 
 - `test_nodes_compile.py` adds **every** node, chains it into program and interface flows and as a data source, then checks that the generated add-on compiles **and loads**. A new node is covered without writing anything.

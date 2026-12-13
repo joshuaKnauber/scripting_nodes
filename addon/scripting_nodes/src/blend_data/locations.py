@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import bpy
 
+from ..lib.sockets import linked_ends
 from . import rna
 
 
@@ -238,12 +239,12 @@ def _upstream(node):
     socket = node.socket("data")
     if socket is None or not socket.is_linked:
         return None
-    upstream = socket.links[0].from_node
-    while upstream.bl_idname == "NodeReroute":
-        if not upstream.inputs[0].is_linked:
-            return None
-        upstream = upstream.inputs[0].links[0].from_node
-    return upstream if upstream.bl_idname == "SNA_Node_BlendData" else None
+    # through reroutes and portals
+    ends = linked_ends(socket)
+    upstream = ends[0].node if ends else None
+    if upstream is None or upstream.bl_idname != "SNA_Node_BlendData":
+        return None
+    return upstream
 
 
 def absolute_location(node, depth=0) -> Location:

@@ -311,6 +311,63 @@ class PropertiesTest(unittest.TestCase):
         self.assertFalse(preview.verbose)
         self.assertEqual(node_module.stand_in(prefs_cls), preview)
 
+    def test_preferences_outside_their_draw(self):
+        # reported: a field of a preferences property in a header failed with
+        # KeyError: the live add-on wasn't in `preferences.addons`
+        prefs = self.add("SNA_Node_Preferences")
+        prop = helpers.add_property("Amount", "INTEGER", owner=prefs, default_int=2)
+        trigger = self.add("SNA_Node_Trigger")
+        setter = self.add("SNA_Node_SetProperty")
+        helpers.pick_property(setter, prop)
+        setter.inputs["Value"].value = 7
+        helpers.link(self.tree, trigger.outputs[0], setter.inputs[0])
+        header = self.add("SNA_Node_AddToHeader")
+        header.target = "VIEW3D_HT_header"
+        field = self.add("SNA_Node_NumberField")
+        helpers.link(self.tree, header.outputs[0], field.inputs[0])
+        helpers.pick_property(field, prop)
+        helpers.flush()
+        source = helpers.tree_source(self.tree)
+        self.assertIn(
+            "context.preferences.addons[__package__].preferences.amount = 7", source
+        )
+        self.assertLoaded()
+        module = helpers.sn("src.core.runtime").loaded_module()
+        addon_prefs = bpy.context.preferences.addons[module].preferences
+        self.assertEqual(addon_prefs.amount, 2)
+        # the header draws the field (with a stand-in layout: no UI here)
+        drawn = []
+
+        class Layout:
+            def prop(self, data, name, **options):
+                drawn.append((data, name))
+
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: self
+
+        draw = next(
+            f
+            for f in bpy.types.VIEW3D_HT_header._dyn_ui_initialize()
+            if f.__module__.split(".")[0] == module
+        )
+        draw(type("Header", (), {"layout": Layout()})(), bpy.context)
+        self.assertIsNone(errors().node_message(field.id))
+        self.assertEqual(drawn, [(addon_prefs, "amount")])
+        self.assertEqual(run_trigger(trigger), {"FINISHED"})
+        self.assertIsNone(errors().node_message(setter.id))
+        self.assertEqual(addon_prefs.amount, 7)
+        # values survive a rebuild
+        prefs.mark_dirty()
+        helpers.sn("src.core.scheduler").request_full()
+        helpers.flush()
+        self.assertLoaded()
+        module = helpers.sn("src.core.runtime").loaded_module()
+        self.assertEqual(bpy.context.preferences.addons[module].preferences.amount, 7)
+        # disabling the add-on takes it out of the add-on list again
+        bpy.context.scene.sna.addon.enabled = False
+        helpers.flush()
+        self.assertNotIn(module, bpy.context.preferences.addons)
+
     # -- using properties -----------------------------------------------------
 
     def test_get_and_set_on_the_scene_by_default(self):

@@ -137,7 +137,10 @@ def run_gui_tests(blender, pattern=""):
             capture_output=True,
         )
         try:
-            output = run_gui(blender, ["--python", os.path.join(gui_dir, name)], env)
+            # simulated events only (window.event_simulate): the mouse over
+            # the window doesn't get in the way
+            args = ["--enable-event-simulate", "--python", os.path.join(gui_dir, name)]
+            output = run_gui(blender, args, env)
         except subprocess.TimeoutExpired as e:
             output = f"timeout\n{e.stdout or ''}"
         finally:

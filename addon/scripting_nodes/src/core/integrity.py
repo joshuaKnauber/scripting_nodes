@@ -5,6 +5,7 @@ Run on every full flush (file load, undo, redo, ...):
   - give duplicated trees / nodes / properties (Duplicate, append, link)
     their own ids and point references of nodes copied together at the copies
   - bring data saved by older versions up to date (versioning)
+  - let nodes repair what Blender's own editing left behind (`node.repair()`)
 """
 
 from ..lib.ids import get_short_id
@@ -32,6 +33,7 @@ def ensure(trees):
             if original:
                 copies.setdefault(tree, {})[original] = node.id
             node_ids.add(node.id)
+            node.repair()
     for tree, tree_copies in copies.items():
         references.remap_copies(tree, tree_copies)
     _unique_property_ids()

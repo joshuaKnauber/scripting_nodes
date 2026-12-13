@@ -1,10 +1,12 @@
 name: CI
 
-# Pushes to main also release: when the version in
-# addon/scripting_nodes/blender_manifest.toml changed (and has no release yet),
-# the zip is published as a GitHub release "v<version>". Versions with a
-# suffix ("4.0.0-beta.1") are pre-releases. "Run workflow" releases the
-# current version by hand.
+# Pushes to main also release: when the top entry of CHANGELOG.md has no
+# GitHub release "v<version>" yet, the zip is built and published with that
+# entry as the notes. The lint job fails when the top entry and the version in
+# addon/scripting_nodes/blender_manifest.toml differ (scripts/changelog.py
+# check), so add an entry and bump the manifest together. Versions with a
+# suffix ("4.0.0-beta.1") are pre-releases. "Run workflow" publishes the
+# current version if it isn't released yet.
 
 on:
   push:
@@ -17,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # release notes: the top entry must match the manifest version
+      - name: Changelog
+        run: |
+          python3 scripts/changelog.py check
+          python3 -m unittest discover -s tests -p test_changelog.py
       - uses: astral-sh/ruff-action@v3
         with:
           args: check
@@ -62,29 +69,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          read_version() {
-            python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["version"])'
-          }
-          version=$(read_version < addon/scripting_nodes/blender_manifest.toml)
-          # the version before this push (all its commits), else the last commit
-          base="${{ github.event.before }}"
-          git cat-file -e "$base" 2>/dev/null || base=HEAD~1
-          before=$(git show "$base:addon/scripting_nodes/blender_manifest.toml" 2>/dev/null | read_version || true)
+          version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' addon/scripting_nodes/blender_manifest.toml)
+          top=$(python3 scripts/changelog.py latest)
+          if [ "$top" != "$version" ]; then
+            echo "::error::CHANGELOG.md's top entry ($top) isn't the manifest version ($version)"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           release=false
-          if gh release view "v$version" > /dev/null 2>&1; then
+          if out=$(gh release view "v$version" 2>&1); then
             echo "v$version is released already"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$version" != "$before" ]; then
+          elif echo "$out" | grep -q "release not found"; then
             release=true
           else
-            echo "The version didn't change ($version)"
+            echo "$out"
+            exit 1
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=--prerelease" >> "$GITHUB_OUTPUT" ;; esac
@@ -101,8 +105,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          python3 scripts/changelog.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" "dist/scripting_nodes-$VERSION.zip" \
             --target "$GITHUB_SHA" \
             --title "Scripting Nodes $VERSION" \
-            --generate-notes \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             ${{ steps.version.outputs.prerelease }}

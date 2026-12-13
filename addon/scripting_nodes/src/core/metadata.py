@@ -59,6 +59,7 @@ PERMISSIONS = (
 )
 
 DEFAULT_TAGLINE = "Add-on created with Scripting Nodes"
+LIVE_WARNING = "Live add-on of Scripting Nodes, reloaded when its nodes change"
 _COPYRIGHT = re.compile(r"\d{4}(-\d{4})? \S.*")
 
 
@@ -181,6 +182,8 @@ def bl_info(settings) -> str:
     }
     if settings.website.strip():
         info["doc_url"] = settings.website.strip()
+    # shown in Preferences > Add-ons, where it can be unticked or uninstalled
+    info["warning"] = LIVE_WARNING
     body = "".join(f"    {key!r}: {value!r},\n" for key, value in info.items())
     return "bl_info = {\n" + body + "}"
 

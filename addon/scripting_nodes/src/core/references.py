@@ -28,13 +28,19 @@ class Reference:
     types: allowed bl_idnames of the target.
     filter: optional `filter(owner, target) -> bool` to narrow the
         candidates further (e.g. only local variables of the owner's tree).
+    follow_copies: a copy pointing at a node copied in the same step points
+        at that copy, also within one tree (Ctrl+D of a portal pair). By
+        default only copies into another tree do (see `remap_copies`).
     """
 
-    def __init__(self, types, *, name="", description="", filter=None):
+    def __init__(
+        self, types, *, name="", description="", filter=None, follow_copies=False
+    ):
         self.types = frozenset(types)
         self.name = name
         self.description = description
         self.filter = filter
+        self.follow_copies = follow_copies
 
     def allows(self, owner, target) -> bool:
         if target is None or target.bl_idname not in self.types:
@@ -230,17 +236,18 @@ def remap_copies(tree, copies):
     `copies` maps original node id -> copy id for nodes copied into `tree`
     (pasted, duplicated with their tree, ...). A copied node referencing a
     node outside `tree` that was copied along now references the copy;
-    references within the tree (e.g. Ctrl+D next to the original) stay.
+    references within the tree (e.g. Ctrl+D next to the original) stay,
+    unless the field follows copies (`Reference(follow_copies=True)`).
     """
     copied = set(copies.values())
     for node in sn_nodes(tree):
         if node.id not in copied:
             continue
-        for attr in fields(node):
+        for attr, field in fields(node).items():
             old = target_id(node, attr)
             new = copies.get(old)
             if new is None:
                 continue
             original = node_by_id(old)
-            if original is None or original.id_data != tree:
+            if field.follow_copies or original is None or original.id_data != tree:
                 node[attr + ID_SUFFIX] = new

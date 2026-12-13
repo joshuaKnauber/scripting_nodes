@@ -290,6 +290,11 @@ class ModuleBuilder:
         try:
             module_scope = self.module_scope
             for node in sn_nodes(self.tree):
+                # nodes writing no code (portals) can still be set up wrong
+                check = getattr(node, "graph_error", None)
+                message = check() if check is not None else None
+                if message:
+                    errors.node_errors[node.id] = message
                 if hasattr(node, "emit_module"):
                     self._emit(node, module_scope, "root", node.emit_module)
             roots = [
